@@ -1,0 +1,20 @@
+[project]
+name = "lenny-cos-mvp"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi",
+  "pydantic>=2",
+  "sqlalchemy>=2",
+  "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = [
+  "alembic",
+  "pytest",
+  "httpx",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

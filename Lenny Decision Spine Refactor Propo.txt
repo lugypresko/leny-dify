@@ -1,0 +1,559 @@
+Lenny Decision Spine Refactor: Proposal Builder + Verdict Engine
+
+---
+
+## 1. Goal
+
+להקשיח את שכבת ההכרעה של Lenny כך שכל קלט יעבור דרך flow אחיד, בדיק, ודטרמיניסטי:
+
+```text
+Input
+-> Proposal Builder
+-> Verdict Engine
+-> Runtime / Renderer
+
+המטרה היא להפריד באופן חד בין:
+
+interpretation
+
+policy
+
+execution
+
+כך שהמערכת תהיה:
+
+צפויה יותר
+
+קלה יותר לבדיקה
+
+קלה יותר להרחבה
+
+עם פחות לופים ו-regressions
+
+2. Problem Statement
+
+המצב הנוכחי מערבב בין כמה שכבות סמכות:
+
+זיהוי כוונה
+
+הצעת family
+
+זיהוי חוסרים
+
+capability checks
+
+clarify behavior
+
+runtime decisioning
+
+כתוצאה מכך:
+
+קשה לדעת איפה מתקבלת ההחלטה הסופית
+
+clarify אינו first-class verdict
+
+support logic מפוזר
+
+intent families אינם מיוצגים כחוזה קשיח
+
+קשה להקשיח tests סביב behavior
+
+קל להוסיף branchים סמויים או special cases
+
+הבעיה השורשית:
+אין decision spine יחיד וסמכותי.
+
+3. Desired Outcome
+
+לייצר מודל קשיח שבו:
+
+Builder proposes
+
+Engine selects
+
+runtime executes only from verdict
+
+clarify הוא verdict רשמי
+
+knowledge ambiguity נופל ל-general_chat
+
+unknown_action נמצא תחת action
+
+evidence הוא typed בלבד
+
+missing fields מחולקים נכון בין builder ו-engine
+
+path legality גובר על score מקומי
+
+4. Scope
+In Scope
+
+פיצול Intent Router / Runtime ל-2 שכבות:
+
+Proposal Builder
+
+Verdict Engine
+
+הוספת intent graph היררכי
+
+הפיכת clarify ל-first-class verdict
+
+הוספת capability matrix קשיח
+
+הוספת typed evidence signals
+
+הוספת candidate_missing_fields ב-builder
+
+הוספת final_missing_fields ב-engine
+
+קביעת policy ל-root / branch / leaf selection
+
+מניעת execution ללא verdict = supported
+
+הוספת unit + integration + regression tests
+
+Out of Scope
+
+שינוי persistence model מעבר לנדרש
+
+הוספת יכולות מוצר חדשות מעבר ל-families שסוכמו
+
+knowledge clarify ב-v1
+
+typed memory editing / delete / merge semantics
+
+redesign של general chat behavior
+
+5. Intent Topology
+
+המערכת תעבוד עם graph היררכי, לא רשימה שטוחה.
+
+INTENT ROOT
+│
+├─ action
+│   │
+│   ├─ time_based_action
+│   │   ├─ reminder
+│   │   └─ follow_up
+│   │
+│   ├─ capture_action
+│   │   └─ task_capture
+│   │
+│   └─ unknown_action
+│
+├─ knowledge
+│   ├─ memory_write
+│   └─ memory_query
+│
+└─ chat
+    └─ general_chat
+Locked Answers
+
+unknown_action הוא leaf תחת action
+
+general_chat הוא leaf תחת chat
+
+clarify אינו leaf ואינו family
+
+clarify הוא verdict בלבד
+
+6. Architectural Decision
+6.1 Proposal Builder
+
+Proposal Builder הוא inference layer בלבד.
+
+הוא רשאי:
+
+להחזיר root candidates
+
+להחזיר path candidates
+
+להחזיר leaf candidates
+
+להחזיר scores
+
+לחלץ fields
+
+להחזיר typed evidence signals
+
+להחזיר candidate_missing_fields
+
+הוא לא רשאי:
+
+לבחור final_root
+
+לבחור final_branch
+
+לבחור final_leaf
+
+לבחור final_intent_family
+
+להחזיר verdict
+
+להחזיר should_clarify
+
+להחזיר is_supported
+
+להחזיר fallback_to_chat
+
+להחזיר final_missing_fields
+
+להחזיר clarification_question
+
+להחזיר notes / rationale / freeform explanation
+
+6.2 Verdict Engine
+
+Verdict Engine הוא policy authority יחיד.
+
+הוא אחראי על:
+
+final_root selection
+
+final_branch selection
+
+final_leaf selection
+
+confidence threshold policy
+
+margin policy
+
+ambiguity policy
+
+semantic conflict policy
+
+capability policy
+
+legality checks
+
+final_missing_fields
+
+verdict selection
+
+Locked Answer
+
+ה-policy של sufficient confidence / margin / ambiguity threshold חי רק ב-Verdict Engine.
+
+7. Functional Requirements
+FR1 — Split Router / Decisioning
+
+המערכת חייבת לפצל בין proposal generation לבין verdict generation.
+
+FR2 — Proposal Contract
+
+Proposal Builder חייב להחזיר Proposal advisory בלבד.
+
+שדות חובה:
+
+raw_text
+
+root_candidates
+
+path_candidates
+
+leaf_candidates
+
+extracted_fields
+
+candidate_missing_fields
+
+evidence
+
+FR3 — Typed Signals Only
+
+Evidence חייב להיות typed בלבד.
+
+מותר:
+
+booleans
+
+enums
+
+arrays
+
+numeric scores
+
+אסור:
+
+freeform notes
+
+freeform rationale
+
+freeform explanation
+
+FR4 — Clarify as First-Class Verdict
+
+clarify חייב להיות verdict רשמי, לא branch צדדי.
+
+FR5 — Clarify is Action-Only
+
+clarify מותר רק במסלול action.
+
+FR6 — Knowledge Has No Clarify in v1
+
+ב-knowledge אין clarify ב-v1.
+
+אם root=knowledge ואין winner ברור בין:
+
+memory_write
+
+memory_query
+
+אז verdict חייב להיות:
+
+general_chat
+
+לא clarify, ולא unsupported כברירת מחדל.
+
+FR7 — unknown_action Under Action
+
+אם הקלט הוא action-like אבל אין leaf חוקי ונתמך לבחירה:
+
+יש למפות ל-unknown_action
+
+ואז verdict ייגזר ל-unsupported או flow action failure רלוונטי
+
+FR8 — candidate_missing_fields vs final_missing_fields
+
+Builder יחזיר:
+
+candidate_missing_fields
+
+Engine יגזור:
+
+final_missing_fields
+
+FR9 — Root Selection
+
+Builder רשאי להחזיר כמה root candidates עם scores.
+Engine חייב לבחור final_root יחיד.
+
+FR10 — Path Legality Rule
+
+בחירת leaf/path לא תתבסס רק על score מקומי.
+path legality > local score
+
+8. Policy Rules
+8.1 Builder Proposes, Engine Selects
+
+זו סמכות המערכת.
+
+8.2 Root Ambiguity
+
+Builder יכול להחזיר multi-candidate גם ברמת root.
+Engine בוחר final_root יחיד.
+
+8.3 What Counts as Material Ambiguity
+
+ambiguity מהותי קיים כאשר אין winner אחד שמקיים יחד:
+
+sufficient confidence
+
+sufficient margin
+
+no semantic conflict
+
+legal path
+
+8.4 Action Ambiguity Policy
+
+אם יש כמה action leaves נתמכים שנותרים viable,
+ואין כלל policy מפורש שמכריע,
+→ verdict = clarify
+
+8.5 Knowledge Ambiguity Policy
+
+אם root=knowledge ואין winner ברור בין memory_write ל-memory_query,
+→ verdict = general_chat
+
+8.6 Unsupported Policy
+
+unsupported יוחזר כאשר:
+
+הכוונה מובנת
+
+path ברור
+
+אבל capability לא נתמכת או path לא חוקי
+
+8.7 General Chat Policy
+
+general_chat יוחזר כאשר:
+
+root נבחר כ-chat
+
+או knowledge ambiguity ב-v1
+
+או non-action / non-knowledge interpretation wins
+
+9. Capability Matrix
+
+לכל leaf/family חייב להיות policy מפורש.
+
+v1 Capability Set
+Root	Branch	Leaf	Supported	Clarify Allowed	Required Fields
+action	time_based_action	reminder	yes	yes	task, due_at
+action	time_based_action	follow_up	yes	yes	target, due_at
+action	capture_action	task_capture	yes	no	task
+action	null	unknown_action	no	no	none
+knowledge	null	memory_write	yes	no	fact
+knowledge	null	memory_query	yes	no	query
+chat	null	general_chat	yes	no	none
+Locked Answers
+
+clarify הוא action-only
+
+knowledge clarify אסור ב-v1
+
+unknown_action תחת action
+
+knowledge ambiguity -> general_chat
+
+10. Decision Sequence
+
+Verdict Engine חייב לעבוד לפי הסדר הבא:
+
+validate root candidates
+
+select final_root
+
+validate branch candidates under final_root
+
+validate leaf candidates under final_root/final_branch
+
+apply legality checks
+
+apply confidence policy
+
+apply margin policy
+
+apply ambiguity policy
+
+apply semantic conflict policy
+
+apply capability policy
+
+derive final_missing_fields
+
+emit final verdict
+
+11. Runtime Rules
+
+Runtime executes only when verdict = supported
+
+Runtime must not execute from raw Proposal
+
+Renderer must render based on Verdict only
+
+clarify must always include:
+
+final_missing_fields
+
+clarification_question
+
+12. Non-Functional Requirements
+
+המערכת חייבת להיות:
+
+deterministic at policy level
+
+easy to unit test
+
+easy to regression test
+
+auditable in logs
+
+easy to extend with new leaves
+
+free from freeform hidden decisioning in Builder
+
+13. Success Metrics
+
+הצלחה תימדד לפי:
+
+ירידה במספר לופי implementation
+
+ירידה באורך לופ ממוצע
+
+ירידה ב-routing regressions
+
+פחות special cases scattered בקוד
+
+פחות misclassification side effects
+
+clarify behavior עקבי במסלולי action
+
+14. Open Questions Closed
+Q1 — Does Builder choose final intent_family?
+
+No.
+Builder only proposes candidates, scores, fields, and evidence.
+Engine chooses final intent family.
+
+Q2 — When two supported action families remain plausible, pick or clarify?
+
+Default = clarify-on-ambiguity.
+Deterministic pick allowed only via explicit policy rule.
+
+Q3 — What counts as ambiguity?
+
+Not just “2 candidates exist”.
+Ambiguity exists when no candidate passes confidence + margin + semantic + legality checks strongly enough.
+
+Q4 — Is unknown_action under action or chat?
+
+Under action.
+
+Q5 — Is clarify allowed in knowledge?
+
+No, not in v1.
+
+Q6 — If root=knowledge and Builder is unsure between memory_write and memory_query?
+
+Fallback = general_chat.
+
+Q7 — Where do sufficient confidence / margin / ambiguity policy live?
+
+Only in Verdict Engine.
+
+Q8 — Should evidence include freeform notes?
+
+No. Typed signals only.
+
+Q9 — Should missing_fields come from Builder or Engine?
+
+Both, in different forms.
+
+Builder: candidate_missing_fields
+
+Engine: final_missing_fields
+
+Q10 — Does Builder return one root candidate or many?
+
+Many are allowed.
+Engine selects one final_root.
+
+Q11 — What overrides local score?
+
+Path legality.
+path legality > local score
+
+15. Final Locked Principles
+
+Builder proposes
+
+Engine selects
+
+clarify is action-only
+
+knowledge ambiguity -> general_chat
+
+unknown_action under action
+
+typed signals only
+
+candidate_missing_fields in Builder
+
+final_missing_fields in Engine
+
+path legality > local score

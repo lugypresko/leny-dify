@@ -1,0 +1,528 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from textwrap import dedent
+
+
+def build_problem_md() -> str:
+    return dedent(
+        """\
+        # 01 Problem
+
+        ## Title
+        Split Intent Router and Runtime Decisioning into Proposal Builder + Verdict Engine
+
+        ## Current State
+        Lenny currently mixes multiple concerns in the same path:
+        - intent interpretation
+        - proposal generation
+        - capability checking
+        - clarification behavior
+        - runtime decisioning
+
+        This creates unstable verdict behavior, hidden branching, and poor testability.
+
+        ## Core Problem
+        The system does not have a strict decision spine.
+        Clarification is treated like a side branch instead of a first-class verdict.
+        Capability checks are not centralized per intent family.
+        Action-like inputs do not always carry an explicit intent_family contract.
+
+        ## Why It Matters
+        This causes:
+        - inconsistent behavior across similar user inputs
+        - difficulty adding new action families safely
+        - duplicated and scattered support checks
+        - weak regression protection
+        - long debugging loops because proposal logic and verdict logic are entangled
+
+        ## Desired Outcome
+        Introduce a strict two-stage decision pipeline:
+
+        Input
+        -> Proposal Builder
+        -> Verdict Engine
+        -> Runtime / Renderer
+
+        Where:
+        - Proposal Builder produces a structured proposal only
+        - Verdict Engine returns an explicit verdict only
+        - clarify becomes a first-class verdict
+        - all action-like proposals include intent_family
+        - capability policy is enforced by a centralized capability matrix
+
+        ## Scope
+        In scope:
+        - split routing/proposal from validation/verdict
+        - add intent_family to every action-like proposal
+        - make clarify a first-class verdict
+        - create centralized capability matrix
+        - update router/runtime integration
+        - add unit and integration coverage
+
+        Out of scope:
+        - redesigning unrelated chat behavior
+        - major schema redesign for persistence beyond required changes
+        - introducing new user-visible capabilities outside the listed families
+
+        ## Risks
+        - family boundaries may be defined too vaguely
+        - builder may continue leaking verdict-like behavior
+        - clarify may still be generated ad hoc instead of policy-first
+        - runtime may continue reading proposal state directly instead of verdict only
+        """
+    )
+
+
+def build_prd_md() -> str:
+    return dedent(
+        """\
+        # 02 PRD
+
+        ## Feature
+        Decision Spine Hardening for Lenny
+
+        ## Goal
+        Build a strict decision flow for action-like inputs by separating proposal generation from verdict generation.
+
+        ## User Value
+        Users should get more predictable behavior:
+        - action-like requests are handled consistently
+        - missing information leads to a clear clarification question
+        - unsupported actions fail cleanly
+        - general chat stays out of the action pipeline
+
+        ## Functional Requirements
+
+        ### FR1 - Proposal Builder
+        The system shall parse incoming user input into a structured Proposal object.
+
+        Proposal must include:
+        - proposal_type
+        - intent_family
+        - user_text
+        - is_action_like
+        - normalized_fields
+        - missing_fields
+        - confidence
+        - candidate_action
+        - notes
+
+        ### FR2 - Verdict Engine
+        The system shall accept a Proposal and return a structured Verdict object.
+
+        Allowed verdict values:
+        - supported
+        - unsupported
+        - general_chat
+        - clarify
+
+        ### FR3 - Clarify as First-Class Verdict
+        Clarify must not be implemented as a side branch or fallback renderer path.
+        Clarify must be returned as an explicit verdict with:
+        - reason
+        - missing_fields
+        - clarification_question
+
+        ### FR4 - intent_family as Required Contract
+        Every action-like or open-loop proposal must include intent_family.
+
+        Initial supported families:
+        - reminder
+        - follow_up
+        - task_capture
+        - memory_write
+        - memory_query
+        - general_chat
+        - unknown_action
+
+        ### FR5 - Capability Matrix
+        Capability support must be centralized in a single matrix.
+        Each family must declare:
+        - whether it is supported
+        - required fields
+        - whether clarify is allowed
+        - how general_chat is handled
+
+        ### FR6 - Runtime Guard
+        Runtime execution may happen only when verdict = supported.
+        Runtime must not execute directly from raw router output or unvalidated proposal state.
+
+        ## Non-Functional Requirements
+        - deterministic verdict ordering
+        - explicit schemas for proposal and verdict
+        - unit-testable components
+        - regression coverage for known failure paths
+        - low ambiguity in logs and debugging output
+
+        ## Decision Order
+        The verdict engine must evaluate in this order:
+        1. if not action-like -> general_chat
+        2. if action-like and missing required fields -> clarify
+        3. if family unsupported -> unsupported
+        4. if family supported and complete -> supported
+
+        ## Edge Cases
+        - relative time reminder phrases
+        - follow-up without due date
+        - unknown action phrased as command
+        - memory query that resembles a task
+        - general question that contains imperative wording but is not actionable
+        - duplicate or partial data extraction from proposal builder
+
+        ## Success Metrics
+        - fewer routing regressions
+        - fewer loops during implementation
+        - verdict behavior is testable and deterministic
+        - clarify behavior is consistent across supported families
+        """
+    )
+
+
+def build_contracts_md() -> str:
+    return dedent(
+        """\
+        # 03 Contracts
+
+        ## Proposal Contract
+
+        ### Purpose
+        Proposal is the output of Proposal Builder.
+        It describes the interpreted action candidate but does not decide final runtime behavior.
+
+        ### Required Fields
+        - proposal_type: string
+        - intent_family: string
+        - user_text: string
+        - is_action_like: boolean
+        - normalized_fields: object
+        - missing_fields: array[string]
+        - confidence: float
+        - candidate_action: string
+        - notes: array[string]
+
+        ### Rules
+        - Proposal Builder may classify and extract fields
+        - Proposal Builder may identify missing_fields
+        - Proposal Builder must not produce final verdict
+        - Proposal Builder must not execute runtime behavior
+
+        ## Verdict Contract
+
+        ### Purpose
+        Verdict is the output of Verdict Engine.
+        It is the only object allowed to drive runtime behavior.
+
+        ### Required Fields
+        - verdict: supported | unsupported | general_chat | clarify
+        - intent_family: string
+        - reason: string
+        - missing_fields: array[string]
+        - clarification_question: string | null
+        - resolved_action: string | null
+
+        ### Rules
+        - Runtime executes only when verdict = supported
+        - clarify must always carry missing_fields
+        - clarify must always carry clarification_question
+        - general_chat must never trigger action execution
+        - unsupported must never trigger action execution
+
+        ## Capability Matrix v1
+
+        | family        | supported | required_fields      | allow_clarify | special_handling |
+        |---------------|-----------|----------------------|---------------|------------------|
+        | reminder      | true      | task, due_at         | true          | none             |
+        | follow_up     | true      | target, due_at       | true          | none             |
+        | task_capture  | true      | task                 | false         | none             |
+        | memory_write  | true      | fact                 | false         | none             |
+        | memory_query  | true      | query                | false         | none             |
+        | general_chat  | false     | none                 | false         | general_chat     |
+        | unknown_action| false     | none                 | false         | unsupported      |
+
+        ## Verdict Policy Order
+        1. not action-like -> general_chat
+        2. action-like + missing required fields -> clarify
+        3. unsupported family -> unsupported
+        4. supported family + complete fields -> supported
+
+        ## Authority Boundaries
+        - Proposal Builder owns interpretation only
+        - Verdict Engine owns supportability and clarification decisions
+        - Runtime owns execution only
+        - Renderer owns user-facing phrasing only
+        """
+    )
+
+
+def build_test_plan_md() -> str:
+    return dedent(
+        """\
+        # 04 Test Plan
+
+        ## Test Strategy
+        Cover the system in four layers:
+        1. Proposal Builder unit tests
+        2. Verdict Engine unit tests
+        3. Capability Matrix enforcement tests
+        4. Integration and regression tests
+
+        ## A. Proposal Builder Unit Tests
+
+        ### A1 - Action-like with complete fields
+        Input:
+        "תזכיר לי לחזור ליניב עוד שבוע"
+
+        Expect:
+        - is_action_like = true
+        - intent_family = follow_up
+        - missing_fields = []
+
+        ### A2 - Action-like with missing required field
+        Input:
+        "תזכיר לי לחזור ליניב"
+
+        Expect:
+        - is_action_like = true
+        - intent_family = follow_up
+        - missing_fields includes due_at
+
+        ### A3 - General chat
+        Input:
+        "מה התאריך היום?"
+
+        Expect:
+        - is_action_like = false
+        - intent_family = general_chat
+
+        ### A4 - Memory write
+        Input:
+        "אני אוהב לטוס למדריד"
+
+        Expect:
+        - intent_family = memory_write
+        - normalized_fields.fact exists
+
+        ## B. Verdict Engine Unit Tests
+
+        ### B1 - General chat verdict
+        Given proposal:
+        - is_action_like = false
+        Expect:
+        - verdict = general_chat
+
+        ### B2 - Clarify verdict
+        Given proposal:
+        - is_action_like = true
+        - family = follow_up
+        - missing_fields = [due_at]
+        Expect:
+        - verdict = clarify
+        - clarification_question is not null
+
+        ### B3 - Unsupported verdict
+        Given proposal:
+        - is_action_like = true
+        - family = unknown_action
+        - missing_fields = []
+        Expect:
+        - verdict = unsupported
+
+        ### B4 - Supported verdict
+        Given proposal:
+        - is_action_like = true
+        - family = reminder
+        - required fields complete
+        Expect:
+        - verdict = supported
+
+        ## C. Capability Matrix Tests
+
+        ### C1 - Supported family lookup
+        reminder resolves as supported
+
+        ### C2 - Unsupported family lookup
+        unknown_action resolves as unsupported
+
+        ### C3 - Required field enforcement
+        follow_up without due_at resolves to clarify
+
+        ### C4 - No hidden support logic
+        all support decisions come from capability matrix, not scattered code paths
+
+        ## D. Integration Tests
+
+        ### D1 - End-to-end supported path
+        Input -> Proposal -> Verdict(supported) -> Runtime execution
+
+        ### D2 - End-to-end clarify path
+        Input -> Proposal -> Verdict(clarify) -> Renderer outputs clarification question
+
+        ### D3 - End-to-end unsupported path
+        Input -> Proposal -> Verdict(unsupported) -> Renderer outputs unsupported response
+
+        ### D4 - End-to-end general chat path
+        Input -> Proposal -> Verdict(general_chat) -> General chat renderer
+
+        ## E. Regression Tests
+
+        - relative reminders
+        - follow-up without due_at
+        - memory write must not become task_capture
+        - memory query must not execute action runtime
+        - general question must not enter action runtime
+
+        ## Exit Criteria
+        - all unit tests green
+        - all integration tests green
+        - no runtime execution when verdict != supported
+        - clarify always returned through Verdict contract
+        """
+    )
+
+
+def build_build_plan_md() -> str:
+    return dedent(
+        """\
+        # 05 Build Plan
+
+        ## Build Strategy
+        Implement in slices. Do not refactor everything at once.
+
+        ## Slice 1 - Proposal Schema and Builder Boundary
+        Deliverables:
+        - Proposal schema defined
+        - Proposal Builder returns proposal only
+        - intent_family added to every action-like proposal
+        - no verdict logic inside builder
+
+        ## Slice 2 - Verdict Schema and Engine
+        Deliverables:
+        - Verdict schema defined
+        - explicit verdict enum added
+        - clarify implemented as first-class verdict
+        - deterministic decision order implemented
+
+        ## Slice 3 - Capability Matrix
+        Deliverables:
+        - centralized family capability matrix
+        - required_fields per family
+        - allow_clarify policy per family
+        - unsupported/general_chat handling normalized
+
+        ## Slice 4 - Router and Runtime Integration
+        Deliverables:
+        - router calls Proposal Builder
+        - verdict engine consumes proposal
+        - runtime executes only when verdict = supported
+        - renderer handles clarify/unsupported/general_chat explicitly
+
+        ## Slice 5 - Tests and Regression Hardening
+        Deliverables:
+        - proposal builder unit tests
+        - verdict engine unit tests
+        - capability matrix tests
+        - end-to-end integration tests
+        - regression tests for known failures
+
+        ## Recommended Implementation Order
+        1. create Proposal contract
+        2. create Verdict contract
+        3. define capability matrix
+        4. update builder
+        5. implement verdict engine
+        6. wire router/runtime
+        7. add tests
+        8. run review pass
+        """
+    )
+
+
+def build_review_checklist_md() -> str:
+    return dedent(
+        """\
+        # 06 Review Checklist
+
+        ## Architecture
+        - Is proposal generation fully separated from verdict generation?
+        - Does runtime depend only on Verdict and not on raw proposal state?
+        - Is clarify implemented as an explicit verdict, not a hidden branch?
+        - Is intent_family required for all action-like proposals?
+
+        ## Contracts
+        - Are Proposal and Verdict schemas explicit and enforced?
+        - Are required fields validated consistently?
+        - Does clarify always include missing_fields and clarification_question?
+        - Are verdict values restricted to supported, unsupported, general_chat, clarify?
+
+        ## Capability Policy
+        - Is there one authoritative capability matrix?
+        - Are there any scattered support checks left in the codebase?
+        - Are unsupported families handled consistently?
+        - Are required fields family-specific and explicit?
+
+        ## Testing
+        - Are Proposal Builder unit tests present?
+        - Are Verdict Engine unit tests present?
+        - Are integration tests present for all verdict types?
+        - Are regressions covered for the known problematic inputs?
+
+        ## Reliability
+        - Can any runtime action happen when verdict != supported?
+        - Are general_chat inputs blocked from action runtime?
+        - Are unsupported actions blocked from action runtime?
+        - Are logs clear enough to debug proposal vs verdict mismatches?
+
+        ## Maintainability
+        - Is the code easier to extend with a new intent_family?
+        - Are policy decisions centralized and readable?
+        - Are naming and boundaries clear?
+        - Did implementation reduce hidden branching rather than move it around?
+        """
+    )
+
+
+def write_file(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8")
+
+
+def generate_docs(output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    files = {
+        "01_problem.md": build_problem_md(),
+        "02_prd.md": build_prd_md(),
+        "03_contracts.md": build_contracts_md(),
+        "04_test_plan.md": build_test_plan_md(),
+        "05_build_plan.md": build_build_plan_md(),
+        "06_review_checklist.md": build_review_checklist_md(),
+    }
+
+    for filename, content in files.items():
+        write_file(output_dir / filename, content)
+
+    print(f"Generated {len(files)} files in: {output_dir.resolve()}")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate architecture change docs for Lenny."
+    )
+    parser.add_argument(
+        "--out",
+        default="lenny_decision_spine_docs",
+        help="Output directory for generated markdown files.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    generate_docs(Path(args.out))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

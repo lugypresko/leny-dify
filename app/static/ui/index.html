@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lenny UI</title>
+    <link rel="stylesheet" href="/ui-static/styles.css">
+  </head>
+  <body>
+    <main class="chat-shell" data-testid="chat-shell">
+      <header class="chat-header">
+        <h1>Lenny</h1>
+      </header>
+      <section class="chat-main" aria-label="Conversation">
+        <ol class="message-list" data-testid="timeline" id="message-list">
+          <li class="timeline-item capture-item" data-turn-part="capture">
+            <time class="timeline-time" datetime="2026-03-15T10:00:00">10:00</time>
+            <p>Remember that Yair prefers WhatsApp.</p>
+          </li>
+          <li class="timeline-item assistant-item" data-turn-part="assistant-message">
+            <time class="timeline-time" datetime="2026-03-15T10:00:02">10:00</time>
+            <p>Saved</p>
+          </li>
+          <li class="timeline-item state-item">
+            <article class="state-card" data-card-kind="merged-state">
+              <time class="timeline-time" datetime="2026-03-15T10:00:02">10:00</time>
+              <p class="card-eyebrow">Memory saved</p>
+              <h2>Yair prefers WhatsApp</h2>
+              <p>This preference is now available for future recall.</p>
+              <p class="continuity-pill" data-continuity="known">Known</p>
+            </article>
+          </li>
+          <li class="timeline-divider" aria-hidden="true"></li>
+          <li class="timeline-item capture-item" data-turn-part="capture">
+            <time class="timeline-time" datetime="2026-03-15T10:03:00">10:03</time>
+            <p>Remind me to call Dana</p>
+          </li>
+          <li class="timeline-item assistant-item" data-turn-part="assistant-message">
+            <time class="timeline-time" datetime="2026-03-15T10:03:01">10:03</time>
+            <p>Clarification needed</p>
+          </li>
+          <li class="timeline-item state-item">
+            <article class="state-card" data-card-kind="merged-state">
+              <time class="timeline-time" datetime="2026-03-15T10:03:01">10:03</time>
+              <p class="card-eyebrow">Clarification needed</p>
+              <h2>When?</h2>
+              <p>Choose one option so Lenny can continue.</p>
+              <p class="continuity-pill" data-continuity="pending">Pending</p>
+              <div class="quick-replies">
+                <button type="button" data-quick-reply="Tomorrow" data-quick-reply-value="tomorrow">Tomorrow</button>
+                <button type="button" data-quick-reply="Afternoon" data-quick-reply-value="today at 15:00">Afternoon</button>
+              </div>
+            </article>
+          </li>
+          <li class="timeline-divider" aria-hidden="true"></li>
+          <li class="timeline-item capture-item" data-turn-part="capture">
+            <time class="timeline-time" datetime="2026-03-15T10:05:00">10:05</time>
+            <p>Call Dana tomorrow</p>
+          </li>
+          <li class="timeline-item assistant-item" data-turn-part="assistant-message">
+            <time class="timeline-time" datetime="2026-03-15T10:05:01">10:05</time>
+            <p>Open loop created</p>
+          </li>
+          <li class="timeline-item state-item">
+            <article class="state-card" data-card-kind="merged-state">
+              <time class="timeline-time" datetime="2026-03-15T10:05:01">10:05</time>
+              <p class="card-eyebrow">Open loop created</p>
+              <h2>Call Dana tomorrow</h2>
+              <p>This commitment is now active.</p>
+              <p class="continuity-pill" data-continuity="open">Open</p>
+            </article>
+          </li>
+        </ol>
+        <form class="composer" data-testid="composer-form" id="composer-form">
+          <label class="composer-label" for="composer-input">Message</label>
+          <textarea
+            id="composer-input"
+            data-testid="composer-input"
+            name="message"
+            rows="2"
+            placeholder="Tell Lenny what matters."
+          ></textarea>
+          <div class="composer-actions">
+            <button type="submit" id="send-button">Send</button>
+            <button type="button" id="retry-button" hidden>Retry last message</button>
+          </div>
+        </form>
+        <section class="open-loops-strip" data-testid="open-loops-strip" aria-label="Open loops snapshot">
+          <p class="strip-label">Open loops</p>
+          <div class="strip-items">
+            <article class="strip-loop" data-open-loop-id="call-dana-tomorrow">
+              <h2>Call Dana tomorrow</h2>
+            </article>
+          </div>
+        </section>
+      </section>
+    </main>
+    <script src="/ui-static/app.js" defer></script>
+  </body>
+</html>

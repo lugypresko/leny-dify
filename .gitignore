@@ -1,0 +1,7 @@
+.vercel
+__pycache__/
+.pytest_cache/
+test-artifacts/
+pytest-cache-files-*/
+*.pyc
+*.db

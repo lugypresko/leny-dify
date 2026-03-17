@@ -56,6 +56,48 @@ def test_ingest_message_treats_enjoy_statement_as_memory_write(monkeypatch, db_f
     assert body["verdict"] == "STORE"
 
 
+def test_ingest_message_treats_remember_that_preference_as_memory_write(monkeypatch, db_file_path) -> None:
+    monkeypatch.setenv("LENNY_DATABASE_URL", f"sqlite:///{db_file_path}")
+    client = TestClient(app)
+
+    response = client.post(
+        "/ingest-message",
+        json={
+            "user_id": "cli:user-remember",
+            "channel": "cli",
+            "message": "Remember that Yair prefers WhatsApp",
+            "conversation_id": "conv-remember",
+            "idempotency_key": "conv-remember:msg-001",
+        },
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["intent"] == "memory_write"
+    assert body["verdict"] == "STORE"
+
+
+def test_ingest_message_does_not_store_maybe_preference(monkeypatch, db_file_path) -> None:
+    monkeypatch.setenv("LENNY_DATABASE_URL", f"sqlite:///{db_file_path}")
+    client = TestClient(app)
+
+    response = client.post(
+        "/ingest-message",
+        json={
+            "user_id": "cli:user-maybe",
+            "channel": "cli",
+            "message": "Maybe I prefer email",
+            "conversation_id": "conv-maybe",
+            "idempotency_key": "conv-maybe:msg-001",
+        },
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["intent"] == "general_chat"
+    assert body["verdict"] == "RESPOND"
+
+
 def test_ingest_message_returns_memory_query_from_stored_fact(monkeypatch, db_file_path) -> None:
     monkeypatch.setenv("LENNY_DATABASE_URL", f"sqlite:///{db_file_path}")
     client = TestClient(app)

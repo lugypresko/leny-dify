@@ -59,6 +59,11 @@ User writes a message.
 Lenny answers naturally.
 If no special state is triggered, the conversation stays as normal chat.
 
+On first contact, if Lenny does not yet know how to address the user:
+- Lenny asks one short personal question
+- example: `היי. אני לני. איך תרצה שאפנה אליך?`
+- once answered, the preferred form of address is saved and reused later
+
 ### 2. Save memory
 User says a stable fact or preference.
 Lenny confirms memory save visibly.
@@ -74,6 +79,17 @@ If the user request is incomplete or ambiguous, Lenny asks a focused clarificati
 UI presents:
 - clarification message
 - optional quick reply buttons
+
+Identity clarification follows the same general product rule of asking only when needed, but in v1 it is rendered as a `normal` conversational turn rather than `clarification_needed`.
+
+Mission Builder clarification is a separate lifecycle from reminder clarification.
+In v1 it supports only three mission types:
+- `marketing_strategy` with required fields `goal` and `target_audience`
+- `market_research` with required fields `topic` and `research_goal`
+- `content_strategy` with required fields `goal` and `channel`
+
+Mission Builder asks one question per turn and only for the next missing essential field.
+When the mission becomes ready, Lenny shows a short "what I understand" summary and continues in the same turn.
 
 ### 5. Query memory
 User asks what Lenny knows.
@@ -92,7 +108,11 @@ UI shows:
 - chat thread
 - text composer
 - send button
-- typing / thinking indicator
+- local progress indicator using:
+  - `Understood`
+  - `Analyzed`
+  - `Ready`
+  - `Completed`
 - clarification prompt block
 - memory card
 - action/open-loop card
@@ -115,8 +135,10 @@ UI shows:
 
 - Chat remains the primary interaction model
 - State changes must be visible
+- Progress must feel alive without exposing internal operations
 - Clarifications must be short and specific
 - Confirmation is required before risky action
+- The UI must never stream raw internal steps, tool calls, or routing details
 - The UI must distinguish:
   - message response
   - saved memory
@@ -124,6 +146,7 @@ UI shows:
   - clarification needed
   - partial result
   - error
+- The UI should support a short first-turn identity exchange without making it feel like setup or system onboarding
 
 ## Edge cases
 

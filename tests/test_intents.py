@@ -14,7 +14,19 @@ def test_classify_memory_write_for_love_statement() -> None:
 
 
 def test_classify_memory_write_for_hebrew_preference_statement() -> None:
-    assert classify_intent("אני אוהב לרכוב על אופניים") == "memory_write"
+    assert classify_intent("×× ×™ ××•×”×‘ ×œ×¨×›×•×‘ ×¢×œ ××•×¤× ×™×™×") == "memory_write"
+
+
+def test_classify_memory_write_for_remember_that_preference() -> None:
+    assert classify_intent("Remember that Yair prefers WhatsApp") == "memory_write"
+
+
+def test_classify_general_chat_for_maybe_preference_statement() -> None:
+    assert classify_intent("Maybe I prefer email") == "general_chat"
+
+
+def test_classify_memory_write_for_hebrew_prefer_statement() -> None:
+    assert classify_intent("אני מעדיף פגישות בבוקר") == "memory_write"
 
 
 def test_classify_memory_query() -> None:
@@ -22,7 +34,7 @@ def test_classify_memory_query() -> None:
 
 
 def test_classify_memory_query_for_hebrew_preference_question() -> None:
-    assert classify_intent("האם אני אוהב אופניים?") == "memory_query"
+    assert classify_intent("×”×× ×× ×™ ××•×”×‘ ××•×¤× ×™×™×?") == "memory_query"
 
 
 def test_classify_open_loop_create() -> None:
@@ -30,7 +42,7 @@ def test_classify_open_loop_create() -> None:
 
 
 def test_classify_open_loop_create_for_hebrew_reminder() -> None:
-    assert classify_intent("תזכיר לי לחזור ליניב מחר") == "open_loop_create"
+    assert classify_intent("×ª×–×›×™×¨ ×œ×™ ×œ×—×–×•×¨ ×œ×™× ×™×‘ ×ž×—×¨") == "open_loop_create"
 
 
 def test_classify_open_loop_query() -> None:
@@ -38,7 +50,7 @@ def test_classify_open_loop_query() -> None:
 
 
 def test_classify_open_loop_query_for_hebrew_follow_up_question() -> None:
-    assert classify_intent("על מה אני צריך לעשות follow-up?") == "open_loop_query"
+    assert classify_intent("×¢×œ ×ž×” ×× ×™ ×¦×¨×™×š ×œ×¢×©×•×ª follow-up?") == "open_loop_query"
 
 
 def test_classify_general_chat() -> None:
@@ -50,4 +62,4 @@ def test_classify_open_loop_create_for_natural_english_commitment() -> None:
 
 
 def test_classify_open_loop_create_for_natural_hebrew_commitment() -> None:
-    assert classify_intent("×¦×¨×™×š ×œ×—×–×•×¨ ×œ×™× ×™×‘ ×ž×—×¨") == "open_loop_create"
+    assert classify_intent("Ã—Â¦Ã—Â¨Ã—â„¢Ã—Å¡ Ã—Å“Ã—â€”Ã—â€“Ã—â€¢Ã—Â¨ Ã—Å“Ã—â„¢Ã—Â Ã—â„¢Ã—â€˜ Ã—Å¾Ã—â€”Ã—Â¨") == "open_loop_create"

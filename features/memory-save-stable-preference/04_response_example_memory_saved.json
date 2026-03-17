@@ -1,0 +1,17 @@
+{
+  "assistant_text": "Got it. I will treat that as a stable preference.",
+  "primary_state": "memory_saved",
+  "optional_card": {
+    "kind": "consequence",
+    "eyebrow": "Memory saved",
+    "title": "Yair prefers WhatsApp",
+    "body": "This preference is now available for future recall.",
+    "continuity": "known"
+  },
+  "open_loops_snapshot": [],
+  "meta": {
+    "trace_id": "trc_002",
+    "idempotency_status": "new",
+    "retryable": false
+  }
+}

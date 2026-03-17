@@ -12,6 +12,8 @@ def decide(intent: Intent, message: str) -> Decision:
         return "STORE"
     if intent == "open_loop_close":
         return "EXECUTE"
+    if intent == "open_loop_update":
+        return "EXECUTE"
     if intent == "open_loop_create":
         if any(
             token in lowered

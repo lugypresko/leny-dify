@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, TypedDict
 
-from sqlalchemy import DateTime, String, Text, UniqueConstraint, create_engine, func, inspect, or_, select
+from sqlalchemy import DateTime, String, Text, UniqueConstraint, create_engine, func, inspect, or_, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 LoopType = Literal["task", "reminder", "followup", "decision", "waiting"]
@@ -48,6 +48,24 @@ class OpenLoopEvent(Base):
     event_type: Mapped[str] = mapped_column(String(50), index=True)
     details: Mapped[str | None] = mapped_column(Text(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PendingClarification(Base):
+    __tablename__ = "pending_clarifications"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_pending_clarifications_user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(255), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    original_message: Mapped[str] = mapped_column(Text())
+    question: Mapped[str] = mapped_column(Text())
+    missing_field: Mapped[str] = mapped_column(String(50), default="time")
+    clarification_kind: Mapped[str] = mapped_column(String(50), default="reminder")
+    clarification_context: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class Thought(Base):
@@ -111,7 +129,7 @@ class FactRecord(TypedDict):
     value: str
 
 
-TABLE_NAMES = {"facts", "open_loops", "open_loop_events", "thoughts", "interactions", "tool_execution_logs"}
+TABLE_NAMES = {"facts", "open_loops", "open_loop_events", "pending_clarifications", "thoughts", "interactions", "tool_execution_logs"}
 
 
 def create_engine_for_url(database_url: str):
@@ -136,6 +154,18 @@ def create_all(database_url: str) -> None:
             }
             if not required_columns <= interaction_columns:
                 Base.metadata.drop_all(engine)
+        if "pending_clarifications" in inspector.get_table_names():
+            pending_columns = {column["name"] for column in inspector.get_columns("pending_clarifications")}
+            if "clarification_kind" not in pending_columns:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text("ALTER TABLE pending_clarifications ADD COLUMN clarification_kind VARCHAR(50) NOT NULL DEFAULT 'reminder'")
+                    )
+            if "clarification_context" not in pending_columns:
+                with engine.begin() as connection:
+                    connection.execute(
+                        text("ALTER TABLE pending_clarifications ADD COLUMN clarification_context TEXT")
+                    )
     Base.metadata.create_all(engine)
 
 
@@ -324,6 +354,85 @@ def list_open_loops(session: Session, user_id: str) -> list[OpenLoop]:
     )
     return list(session.execute(stmt).scalars())
 
+
+def get_pending_clarification(session: Session, user_id: str) -> PendingClarification | None:
+    stmt = (
+        select(PendingClarification)
+        .where(PendingClarification.user_id == user_id)
+        .order_by(PendingClarification.id.desc())
+        .limit(1)
+    )
+    return session.execute(stmt).scalar_one_or_none()
+
+
+def get_active_pending_clarification(
+    session: Session,
+    user_id: str,
+    *,
+    ttl: timedelta,
+    now: datetime | None = None,
+) -> PendingClarification | None:
+    row = get_pending_clarification(session, user_id)
+    if row is None:
+        return None
+
+    current_time = now or datetime.now(UTC)
+    updated_at = row.updated_at
+    if updated_at.tzinfo is not None and current_time.tzinfo is None:
+        current_time = datetime.now(updated_at.tzinfo)
+    if updated_at.tzinfo is None and current_time.tzinfo is not None:
+        current_time = current_time.replace(tzinfo=None)
+
+    if current_time - updated_at > ttl:
+        session.delete(row)
+        session.commit()
+        return None
+
+    return row
+
+
+def upsert_pending_clarification(
+    session: Session,
+    *,
+    user_id: str,
+    conversation_id: str | None,
+    original_message: str,
+    question: str,
+    missing_field: str = "time",
+    clarification_kind: str = "reminder",
+    clarification_context: str | None = None,
+) -> PendingClarification:
+    row = get_pending_clarification(session, user_id)
+    if row is None:
+        row = PendingClarification(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            original_message=original_message,
+            question=question,
+            missing_field=missing_field,
+            clarification_kind=clarification_kind,
+            clarification_context=clarification_context,
+        )
+        session.add(row)
+    else:
+        row.conversation_id = conversation_id
+        row.original_message = original_message
+        row.question = question
+        row.missing_field = missing_field
+        row.clarification_kind = clarification_kind
+        row.clarification_context = clarification_context
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def delete_pending_clarification(session: Session, user_id: str) -> None:
+    row = get_pending_clarification(session, user_id)
+    if row is None:
+        return
+    session.delete(row)
+    session.commit()
+
 def mark_open_loop_resolved(session: Session, user_id: str, search_query: str) -> OpenLoop | None:
     # simple substring match to find a matching open loop
     stmt = (
@@ -337,6 +446,24 @@ def mark_open_loop_resolved(session: Session, user_id: str, search_query: str) -
     row = session.execute(stmt).scalar_one_or_none()
     if row is not None:
         row.status = "resolved"
+        session.commit()
+        session.refresh(row)
+    return row
+
+
+def update_open_loop_due(session: Session, user_id: str, search_query: str, due_at: str) -> OpenLoop | None:
+    stmt = (
+        select(OpenLoop)
+        .where(OpenLoop.user_id == user_id)
+        .where(OpenLoop.status == "open")
+        .where(OpenLoop.title.icontains(search_query))
+        .order_by(OpenLoop.id.desc())
+        .limit(1)
+    )
+    row = session.execute(stmt).scalar_one_or_none()
+    if row is not None:
+        row.due_at = due_at
+        row.horizon = "now"
         session.commit()
         session.refresh(row)
     return row

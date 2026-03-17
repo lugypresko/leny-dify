@@ -1,10 +1,3 @@
-const SEEDED_OPEN_LOOPS = [
-  {
-    id: "call-dana-tomorrow",
-    title: "Call Dana tomorrow"
-  }
-];
-
 const STORAGE_KEYS = {
   userId: "lenny.ui.user_id",
   conversationId: "lenny.ui.conversation_id",
@@ -12,6 +5,7 @@ const STORAGE_KEYS = {
 };
 
 let pendingClarification = null;
+const PROGRESS_LABELS = ["Understood", "Analyzed", "Ready", "Completed"];
 
 const chatService = {
   async sendMessage(text) {
@@ -20,7 +14,7 @@ const chatService = {
     const messageCounter = nextMessageCounter();
     const idempotencyKey = `${conversationId}:msg-${String(messageCounter).padStart(4, "0")}`;
 
-    const response = await fetch("/ingest-message", {
+    const response = await fetch("/ui/message", {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
@@ -73,6 +67,23 @@ function plainAssistant(text) {
   };
 }
 
+function captureMessage(text) {
+  return {
+    type: "capture",
+    text,
+    timestamp: createTimestamp()
+  };
+}
+
+function renderProgressIndicator(id) {
+  return {
+    type: "assistant_progress",
+    id,
+    stage: PROGRESS_LABELS[0],
+    timestamp: createTimestamp()
+  };
+}
+
 function mergedStateCard(eyebrow, title, body, continuity, actions = []) {
   const timestamp = createTimestamp();
   return {
@@ -91,85 +102,61 @@ function mergedStateCard(eyebrow, title, body, continuity, actions = []) {
 }
 
 function normalizeTimelineResponse(response, originalText) {
-  if (!response || typeof response !== "object" || !response.result || typeof response.result.response !== "string") {
+  if (!response || typeof response !== "object" || typeof response.assistant_text !== "string" || typeof response.primary_state !== "string") {
     throw createError("malformed_response", "Lenny returned an unexpected payload.");
   }
 
   const timeline = [
-    {
-      type: "capture",
-      text: originalText,
-      timestamp: createTimestamp()
-    }
+    captureMessage(originalText)
   ];
 
-  const openLoops = [];
-  const normalizedResponse = response.result.response;
+  const openLoops = Array.isArray(response.open_loops_snapshot)
+    ? response.open_loops_snapshot.map((loop) => ({
+        id: loop.id,
+        title: loop.title,
+        dueLabel: loop.dueLabel
+      }))
+    : [];
   let clarificationContext = null;
 
-  if (response.verdict === "STORE") {
-    timeline.push(plainAssistant("Saved"));
-    timeline.push(
-      mergedStateCard(
-        "Memory saved",
-        inferTitleFromMessage(originalText),
-        normalizedResponse,
-        "known"
-      )
-    );
-  } else if (response.verdict === "CLARIFY") {
-    timeline.push(plainAssistant("Clarification needed"));
-    timeline.push(
-      mergedStateCard(
-        "Clarification needed",
-        response.clarification?.question || "More detail needed",
-        normalizedResponse,
-        "pending",
-        guessClarificationActions(response.clarification?.question || normalizedResponse)
-      )
-    );
+  timeline.push(plainAssistant(response.assistant_text));
+
+  if (response.optional_card) {
+    timeline.push({
+      type: "merged_state_card",
+      timestamp: createTimestamp(),
+      card: {
+        kind: mapCardKind(response.optional_card.kind),
+        eyebrow: response.optional_card.eyebrow,
+        title: response.optional_card.title,
+        body: response.optional_card.body,
+        continuity: response.optional_card.continuity,
+        actions: normalizeQuickReplies(response.optional_quick_replies),
+        timestamp: createTimestamp()
+      }
+    });
+  }
+
+  if (response.primary_state === "clarification_needed") {
     clarificationContext = {
       originalCapture: originalText,
-      question: response.clarification?.question || normalizedResponse
+      question: response.assistant_text
     };
-  } else if (response.verdict === "EXECUTE" && response.intent === "open_loop_create") {
-    timeline.push(plainAssistant("Open loop created"));
-    timeline.push(
-      mergedStateCard(
-        "Open loop created",
-        inferTitleFromMessage(originalText),
-        normalizedResponse,
-        "open"
-      )
-    );
-    openLoops.push({
-      id: slugify(originalText),
-      title: inferTitleFromMessage(originalText)
-    });
-  } else if (response.verdict === "RESPOND" && response.intent === "memory_query") {
-    timeline.push(plainAssistant(normalizedResponse));
-    timeline.push(
-      mergedStateCard(
-        "Memory recalled",
-        normalizedResponse,
-        "This answer came from stored memory.",
-        normalizedResponse === "No stored answer yet." ? "pending" : "known"
-      )
-    );
-  } else if (response.verdict === "RESPOND" && response.intent === "open_loop_query") {
-    timeline.push(plainAssistant(normalizedResponse));
-    extractOpenLoopTitles(normalizedResponse).forEach((title) => {
-      openLoops.push({ id: slugify(title), title });
-    });
-  } else {
-    timeline.push(plainAssistant(normalizedResponse));
   }
 
   return {
     timeline,
     openLoops,
-    clarificationContext
+    clarificationContext,
+    completionStage: completionStageForPrimaryState(response.primary_state)
   };
+}
+
+function completionStageForPrimaryState(primaryState) {
+  if (primaryState === "memory_saved" || primaryState === "open_loop_created") {
+    return "Completed";
+  }
+  return "Ready";
 }
 
 function createTimestamp() {
@@ -189,32 +176,18 @@ function inferTitleFromMessage(text) {
   return text.trim().replace(/[.?!]\s*$/u, "");
 }
 
-function guessClarificationActions(question) {
-  const lowered = question.toLowerCase();
-  if (lowered.startsWith("when ")) {
-    return [
-      { label: "Tomorrow", value: "tomorrow" },
-      { label: "Afternoon", value: "today at 15:00" }
-    ];
-  }
-  if (lowered.includes("when should")) {
-    return [
-      { label: "Tomorrow", value: "tomorrow" },
-      { label: "Afternoon", value: "today at 15:00" }
-    ];
-  }
-  return [];
-}
-
-function extractOpenLoopTitles(text) {
-  if (!text.startsWith("Open: ")) {
+function normalizeQuickReplies(replies) {
+  if (!Array.isArray(replies)) {
     return [];
   }
-  return text
-    .slice("Open: ".length)
-    .split(";")
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return replies.map((reply) => ({ label: reply, value: reply }));
+}
+
+function mapCardKind(kind) {
+  if (kind === "consequence") {
+    return "merged-state";
+  }
+  return kind;
 }
 
 function slugify(value) {
@@ -285,6 +258,19 @@ function renderTimelineItem(item) {
     `;
   }
 
+  if (item.type === "assistant_progress") {
+    return `
+      <li class="timeline-item assistant-item progress-item" data-turn-part="assistant-progress" data-progress-id="${escapeHtml(
+        item.id
+      )}">
+        <time class="timeline-time" datetime="${escapeHtml(item.timestamp)}">${escapeHtml(
+          timestampLabel(item.timestamp)
+        )}</time>
+        <p class="progress-copy">${escapeHtml(item.stage)}<span class="progress-dots" aria-hidden="true">...</span></p>
+      </li>
+    `;
+  }
+
   return `
     <li class="timeline-item state-item">
       ${renderCard(item.card)}
@@ -317,6 +303,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const form = document.getElementById("composer-form");
   const input = document.getElementById("composer-input");
   const sendButton = document.getElementById("send-button");
+  const resetSessionButton = document.getElementById("reset-session-button");
   const timeline = document.getElementById("message-list");
   const retryButton = document.getElementById("retry-button");
   const openLoopsStrip = document.querySelector(".strip-items");
@@ -324,7 +311,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let inFlight = false;
   let lastSubmittedText = "";
 
-  if (!shell || !form || !input || !sendButton || !timeline || !retryButton || !openLoopsStrip) {
+  if (!shell || !form || !input || !sendButton || !resetSessionButton || !timeline || !retryButton || !openLoopsStrip) {
     return;
   }
 
@@ -347,11 +334,47 @@ document.addEventListener("DOMContentLoaded", () => {
     timeline.scrollTop = timeline.scrollHeight;
   }
 
+  function advanceProgressState(progressId, stage) {
+    const node = timeline.querySelector(`[data-progress-id="${CSS.escape(progressId)}"]`);
+    if (!node) {
+      return;
+    }
+    const label = node.querySelector(".progress-copy");
+    if (!label) {
+      return;
+    }
+    label.innerHTML = `${escapeHtml(stage)}<span class="progress-dots" aria-hidden="true">...</span>`;
+  }
+
+  function replaceProgressIndicator(progressId, items) {
+    const node = timeline.querySelector(`[data-progress-id="${CSS.escape(progressId)}"]`);
+    if (!node) {
+      appendTimelineItems(items);
+      return;
+    }
+
+    const html = items.map((item) => renderTimelineItem(item)).join("");
+    node.insertAdjacentHTML("afterend", html);
+    node.remove();
+    timeline.scrollTop = timeline.scrollHeight;
+  }
+
   function replaceOpenLoops(openLoops) {
     openLoopsStrip.innerHTML = renderOpenLoops(openLoops);
   }
 
-  replaceOpenLoops(SEEDED_OPEN_LOOPS);
+  function resetSessionState() {
+    pendingClarification = null;
+    window.localStorage.removeItem(STORAGE_KEYS.userId);
+    window.localStorage.removeItem(STORAGE_KEYS.conversationId);
+    window.localStorage.removeItem(STORAGE_KEYS.messageCounter);
+    timeline.innerHTML = "";
+    replaceOpenLoops([]);
+    setRetryVisible(false);
+    input.value = "";
+  }
+
+  replaceOpenLoops([]);
 
   async function submitText(text) {
     const trimmed = text.trim();
@@ -363,10 +386,14 @@ document.addEventListener("DOMContentLoaded", () => {
     input.value = "";
     setBusy(true);
     setRetryVisible(false);
+    const progressId = `progress-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    appendTimelineItems([captureMessage(trimmed), renderProgressIndicator(progressId)]);
+    window.setTimeout(() => advanceProgressState(progressId, "Analyzed"), 180);
 
     try {
       const normalized = await chatService.sendMessage(trimmed);
-      appendTimelineItems(normalized.timeline);
+      advanceProgressState(progressId, normalized.completionStage);
+      replaceProgressIndicator(progressId, normalized.timeline.slice(1));
       pendingClarification = normalized.clarificationContext;
       if (normalized.openLoops.length) {
         replaceOpenLoops(normalized.openLoops);
@@ -375,12 +402,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     } catch (error) {
       pendingClarification = null;
-      appendTimelineItems([
-        {
-          type: "capture",
-          text: trimmed,
-          timestamp: createTimestamp()
-        },
+      advanceProgressState(progressId, "Analyzed");
+      replaceProgressIndicator(progressId, [
         plainAssistant("Error"),
         {
           type: "merged_state_card",
@@ -421,6 +444,13 @@ document.addEventListener("DOMContentLoaded", () => {
     await submitText(lastSubmittedText);
   });
 
+  resetSessionButton.addEventListener("click", () => {
+    if (inFlight) {
+      return;
+    }
+    resetSessionState();
+  });
+
   timeline.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-quick-reply]");
     if (!button || inFlight) {
@@ -436,15 +466,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       card.insertAdjacentHTML("beforeend", `<p class="selected-reply">Selected: ${escapeHtml(replyLabel)}</p>`);
     }
-    const nextMessage = composeClarificationReply(pendingClarification, replyValue);
+    const nextMessage = replyValue;
     pendingClarification = null;
     await submitText(nextMessage);
   });
 });
-
-function composeClarificationReply(context, replyValue) {
-  if (!context || !context.originalCapture) {
-    return replyValue;
-  }
-  return `${context.originalCapture} ${replyValue}`.trim();
-}

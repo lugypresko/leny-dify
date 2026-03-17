@@ -83,13 +83,14 @@
           <div class="composer-actions">
             <button type="submit" id="send-button">Send</button>
             <button type="button" id="retry-button" hidden>Retry last message</button>
+            <button type="button" id="reset-session-button">Reset demo session</button>
           </div>
         </form>
         <section class="open-loops-strip" data-testid="open-loops-strip" aria-label="Open loops snapshot">
           <p class="strip-label">Open loops</p>
           <div class="strip-items">
-            <article class="strip-loop" data-open-loop-id="call-dana-tomorrow">
-              <h2>Call Dana tomorrow</h2>
+            <article class="strip-loop strip-loop-empty" data-open-loop-id="none">
+              <h2>No open loops</h2>
             </article>
           </div>
         </section>

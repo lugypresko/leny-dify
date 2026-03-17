@@ -5,6 +5,8 @@ from fastapi import FastAPI, Request, Header, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.adapters.open_loop_store import DbOpenLoopStoreAdapter
+from app.contracts.ui_response import UIResponse
 from app.db import (
     create_all,
     create_session,
@@ -15,6 +17,7 @@ from app.db import (
     get_stats,
 )
 from app.logging_config import get_trace_id, new_trace_id, setup_logging
+from app.projection.ui_projection import project_runtime_outcome_to_ui_response
 from app.schemas import (
     DailyDigestRequest,
     DailyDigestResponse,
@@ -158,6 +161,33 @@ def ingest_message(payload: IngestMessageRequest) -> IngestMessageResponse:
             key=result.idempotency_key,
             replayed=result.replayed,
         ),
+    )
+
+
+@app.post("/ui/message", response_model=UIResponse)
+def ui_message(payload: IngestMessageRequest) -> UIResponse:
+    settings = get_settings()
+    validate_ingest_request(payload)
+
+    result = process_message(
+        database_url=settings.database_url,
+        user_id=payload.user_id,
+        channel=payload.channel,
+        message=payload.message,
+        external_update_id=payload.external_update_id,
+        external_message_id=payload.external_message_id,
+        external_chat_id=payload.external_chat_id,
+        external_user_id=payload.external_user_id,
+        conversation_id=payload.conversation_id,
+        idempotency_key=payload.idempotency_key,
+    )
+
+    return project_runtime_outcome_to_ui_response(
+        runtime_outcome=result.outcome,
+        user_id=payload.user_id,
+        trace_id=get_trace_id(),
+        replayed=result.replayed,
+        open_loop_store=DbOpenLoopStoreAdapter(settings.database_url),
     )
 
 

@@ -2,7 +2,15 @@ from app.db import Base, Interaction
 
 
 def test_mvp_tables_exist_in_metadata() -> None:
-    assert set(Base.metadata.tables.keys()) == {"facts", "open_loops", "open_loop_events", "thoughts", "interactions", "tool_execution_logs"}
+    assert set(Base.metadata.tables.keys()) == {
+        "facts",
+        "open_loops",
+        "open_loop_events",
+        "pending_clarifications",
+        "thoughts",
+        "interactions",
+        "tool_execution_logs",
+    }
 
 
 def test_interactions_include_telegram_external_fields() -> None:

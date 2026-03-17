@@ -1,0 +1,21 @@
+{
+  "assistant_text": "When should I remind you to call Dana?",
+  "primary_state": "clarification_needed",
+  "optional_card": {
+    "kind": "clarification",
+    "eyebrow": "Clarification needed",
+    "title": "Missing time",
+    "body": "I need one more detail before I create this reminder.",
+    "continuity": "pending"
+  },
+  "optional_quick_replies": [
+    "Tomorrow morning",
+    "This afternoon"
+  ],
+  "open_loops_snapshot": [],
+  "meta": {
+    "trace_id": "trc_003",
+    "idempotency_status": "new",
+    "retryable": false
+  }
+}
